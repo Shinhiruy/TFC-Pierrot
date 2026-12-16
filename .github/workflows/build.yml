@@ -1,0 +1,68 @@
+name: Build TFC Pierrot APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Download project
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK
+        shell: bash
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -f "$MANAGER" ]; then
+            MANAGER=$(find "$SDK" -type f -name sdkmanager -print -quit)
+          fi
+
+          test -f "$MANAGER"
+
+          if [ ! -f "$SDK/platforms/android-35/android.jar" ] || [ ! -d "$SDK/build-tools/35.0.0" ]; then
+            sudo env JAVA_HOME="$JAVA_HOME" bash "$MANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
+          fi
+
+      - name: Extract project
+        run: unzip -q TFC_Pierrot_GitHub.zip -d theme
+
+      - name: Build APK
+        shell: bash
+        run: |
+          WRAPPER=$(find theme -type f -name gradlew -print -quit)
+          test -n "$WRAPPER"
+          cd "$(dirname "$WRAPPER")"
+          bash gradlew assembleDebug --stacktrace
+
+      - name: Prepare APK
+        shell: bash
+        run: |
+          mkdir -p output
+          APK=$(find theme -type f -path "*/outputs/apk/debug/*.apk" -print -quit)
+          test -n "$APK"
+          cp "$APK" output/TFC_Pierrot.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TFC-Pierrot-APK
+          path: output/TFC_Pierrot.apk
+          if-no-files-found: error
